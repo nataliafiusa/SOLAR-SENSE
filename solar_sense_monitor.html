@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Solar Sense — Simulador de Monitoramento</title>
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+  <style>
+    :root{--bg:#f3f5f9;--card:#ffffff;--accent:#ff8c2a;--accent2:#2b6df6;--muted:#6b7280}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#eef2f8, #f7f9fc);color:#0b1220}
+    header{display:flex;align-items:center;gap:16px;padding:18px 24px}
+    .logo{display:flex;align-items:center;gap:12px}
+    .logo .eye{width:64px;height:64px;border-radius:12px;background:linear-gradient(90deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    main{padding:20px;max-width:1100px;margin:0 auto;}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(11,18,32,0.06)}
+    .stat{display:flex;flex-direction:column}
+    .stat small{color:var(--muted)}
+    .value{font-size:24px;font-weight:700}
+    .center{grid-column:span 2}
+    canvas{width:100%!important;height:260px!important}
+    footer{max-width:1100px;margin:18px auto;padding:12px;text-align:center;color:var(--muted)}
+    .row{display:flex;gap:12px;align-items:center}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{background:var(--accent2);border:none;color:white;padding:8px 12px;border-radius:8px;cursor:pointer}
+    input,select{padding:8px;border-radius:8px;border:1px solid #e6e9ef}
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}.center{grid-column:span 1}}
+    .qr-area{display:flex;gap:12px;align-items:center;justify-content:space-between}
+    .small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">
+      <div class="eye">SS</div>
+      <div>
+        <div style="font-weight:700">Solar Sense</div>
+        <div class="small">Simulador de Monitoramento Fotovoltaico</div>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div class="grid">
+      <div class="card stat">
+        <small>Potência instantânea (W)</small>
+        <div class="value" id="power">--</div>
+      </div>
+      <div class="card stat">
+        <small>Tensão do Painel (V)</small>
+        <div class="value" id="voltage">--</div>
+      </div>
+      <div class="card stat">
+        <small>Corrente (A)</small>
+        <div class="value" id="current">--</div>
+      </div>
+
+      <div class="card center">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div>
+            <small>Energia hoje (kWh)</small>
+            <div class="value" id="energy">--</div>
+          </div>
+          <div class="controls">
+            <label class="small">Velocidade:</label>
+            <select id="speed">
+              <option value="2000">Normal</option>
+              <option value="1000">Rápido</option>
+              <option value="500">Muito rápido</option>
+            </select>
+            <button id="reset">Reiniciar</button>
+          </div>
+        </div>
+        <canvas id="powerChart"></canvas>
+      </div>
+
+      <div class="card">
+        <small>Histórico de produção (últimos pontos)</small>
+        <div style="margin-top:10px">
+          <ul id="history" style="padding-left:16px;margin:0;color:var(--muted)"></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <small>Insolação estimada (kW/m²)</small>
+        <div class="value" id="irradiance">--</div>
+      </div>
+
+      <div class="card">
+        <small>QR Code do site</small>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;justify-content:space-between">
+          <div>
+            <div id="qrcode"></div>
+            <div class="small">QR aponta para a URL atual da página. Hospede o arquivo para que QR funcione externamente.</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button id="downloadQR">Baixar QR</button>
+            <label class="small">Ou gerar para outra URL:</label>
+            <input id="manualUrl" placeholder="https://meusite.com/" style="width:220px" />
+            <button id="genManual">Gerar QR</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <section class="card" style="margin-bottom:12px">
+      <h3 style="margin:0 0 8px 0">Sobre a simulação</h3>
+      <p style="margin:0;color:var(--muted)">Este site gera valores simulados (potência, tensão, corrente, irradiação) e popula um gráfico interativo. Tudo roda no navegador: para que o QR direcione para o site, hospede o arquivo HTML (ex.: GitHub Pages, Netlify, Vercel) e então escaneie o QR com seu celular.</p>
+    </section>
+
+  </main>
+  <footer>
+    Desenvolvido como protótipo — Solar Sense • Simulação local
+  </footer>
+
+  <!-- Bibliotecas CDN: Chart.js e qrcodejs -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+
+  <script>
+    // Simulação de dados e atualização
+    const powerEl = document.getElementById('power');
+    const voltageEl = document.getElementById('voltage');
+    const currentEl = document.getElementById('current');
+    const energyEl = document.getElementById('energy');
+    const irradianceEl = document.getElementById('irradiance');
+    const historyEl = document.getElementById('history');
+    const speedSel = document.getElementById('speed');
+    const resetBtn = document.getElementById('reset');
+
+    let interval = parseInt(speedSel.value);
+    let energyToday = 0; // kWh
+    let dataPoints = [];
+
+    // Chart setup
+    const ctx = document.getElementById('powerChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Potência (W)',
+          data: [],
+          tension: 0.3,
+          fill: true,
+          pointRadius: 2,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        animation: false,
+        scales: {y: {beginAtZero:true}}
+      }
+    });
+
+    function simulate() {
+      // modelo simples: irradiação diurna (seno) + ruído
+      const now = new Date();
+      const hours = now.getHours() + now.getMinutes()/60;
+      // irr = 0..1
+      const irr = Math.max(0, Math.sin((hours-6)/12*Math.PI));
+      const noise = (Math.random()-0.5)*0.15;
+      const irrAdj = Math.max(0, Math.min(1, irr + noise));
+
+      const panelArea = 1.6; // m2 (exemplo)
+      const panelEff = 0.20; // 20% eficiência
+      const irradianceKW = irrAdj * 1.0; // 0-1 kW/m2
+      const powerW = Math.round(irradianceKW * panelArea * panelEff * 1000); // W
+      const voltage = (30 + irrAdj*10 + (Math.random()-0.5)*2).toFixed(1); // V
+      const current = (powerW/Math.max(1, voltage)).toFixed(2);
+
+      // acumula energia (W para kWh: W * delta_h /1000). delta_h based on interval
+      const deltaHours = (interval/1000)/3600; // seconds/3600
+      energyToday += powerW * deltaHours / 1000;
+
+      // push history
+      const label = now.toLocaleTimeString().slice(0,5);
+      if (chart.data.labels.length > 40) {
+        chart.data.labels.shift(); chart.data.datasets[0].data.shift();
+      }
+      chart.data.labels.push(label);
+      chart.data.datasets[0].data.push(powerW);
+      chart.update();
+
+      // update UI
+      powerEl.textContent = powerW.toLocaleString() + ' W';
+      voltageEl.textContent = voltage + ' V';
+      currentEl.textContent = current + ' A';
+      irradianceEl.textContent = irradianceKW.toFixed(2) + ' kW/m²';
+      energyEl.textContent = energyToday.toFixed(3) + ' kWh';
+
+      // history list
+      const li = document.createElement('li');
+      li.textContent = `${label} — ${powerW} W`;
+      historyEl.prepend(li);
+      if (historyEl.children.length>10) historyEl.removeChild(historyEl.lastChild);
+    }
+
+    let timer = null;
+    function startTimer(){
+      if (timer) clearInterval(timer);
+      interval = parseInt(speedSel.value);
+      timer = setInterval(simulate, interval);
+    }
+
+    speedSel.addEventListener('change', ()=>{ startTimer(); });
+    resetBtn.addEventListener('click', ()=>{ energyToday=0; chart.data.labels=[]; chart.data.datasets[0].data=[]; historyEl.innerHTML=''; chart.update(); });
+
+    // inicializa
+    simulate(); startTimer();
+
+    // QR code functionality
+    const qrcodeEl = document.getElementById('qrcode');
+    let qr = null;
+    function genQRFor(url){
+      qrcodeEl.innerHTML='';
+      qr = new QRCode(qrcodeEl, {text:url, width:160, height:160});
+    }
+
+    // gera para URL atual (quando hospedado funcionará)
+    genQRFor(window.location.href);
+
+    // manual URL
+    document.getElementById('genManual').addEventListener('click', ()=>{
+      const u = document.getElementById('manualUrl').value.trim();
+      if(u) genQRFor(u);
+      else alert('Insira uma URL válida.');
+    });
+
+    // download QR como PNG
+    document.getElementById('downloadQR').addEventListener('click', ()=>{
+      if(!qr){ alert('QR não gerado ainda.'); return; }
+      // QRCodeJS cria <img> or <canvas> depending on browser; suportar ambos
+      const img = qrcodeEl.querySelector('img');
+      if(img){
+        const src = img.src;
+        const a = document.createElement('a');
+        a.href = src; a.download = 'solar-sense-qr.png'; a.click();
+      } else {
+        const canvas = qrcodeEl.querySelector('canvas');
+        if(canvas){
+          const a = document.createElement('a');
+          a.href = canvas.toDataURL('image/png'); a.download='solar-sense-qr.png'; a.click();
+        } else alert('Não foi possível localizar imagem do QR.');
+      }
+    });
+
+    // Se desejar, detectar quando a página estiver hospedada e avisar
+    if (location.protocol === 'file:'){
+      const note = document.createElement('div');
+      note.textContent = 'Atenção: ao abrir como arquivo local (file://) o QR apontará para this arquivo local e não será acessível por outros dispositivos. Hospede o arquivo para compartilhar via QR.';
+      note.style.marginTop='8px'; note.style.color='#9ca3af';
+      document.querySelector('main').prepend(note);
+    }
+
+  </script>
+</body>
+</html>
